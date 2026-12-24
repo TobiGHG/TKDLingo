@@ -39,28 +39,9 @@
 
   /* ============ LESSON SCREEN ============ */
 
-  function renderLesson(ctrl, host) {
-    const lesson = ctrl.activeLesson;
-    if (!lesson) return;
-    const q = lesson.queue[lesson.index];
-    const prompt = global.TkdEngine.promptText(q);
-    const isTkdPrompt = global.TkdEngine.isPromptTkd(q);
-    const ans = global.TkdEngine.primaryAnswer(q);
-    const progress = Math.min(1, lesson.doneCount / Math.max(1, lesson.initialCount));
-    const fb = lesson.feedback;
-
-    let bodyAnimCls = '';
-    if (lesson.checked && lesson.lastWasCorrect === true && lesson.lastAnimId !== fb.triggerId) {
-      bodyAnimCls = ' lesson-lift';
-      lesson.lastAnimId = fb.triggerId;
-    } else if (lesson.checked && lesson.lastWasCorrect === false && lesson.lastAnimId !== fb.triggerId) {
-      bodyAnimCls = ' lesson-shake';
-      lesson.lastAnimId = fb.triggerId;
-    }
-
-    let taskHtml = '';
+  function buildLessonTaskHtml(lesson, q, ans) {
     if (q.type === 'CHOICE') {
-      taskHtml = `<div class="choice-grid">${lesson.choiceOptions.map((opt, idx) => {
+      return `<div class="choice-grid">${lesson.choiceOptions.map((opt, idx) => {
         let cls = '';
         if (lesson.checked && opt === ans) cls = ' right';
         else if (lesson.checked && idx === lesson.selectedChoiceIndex) cls = ' wrong';
@@ -70,15 +51,18 @@
           <span class="choice-text">${esc(opt)}</span>
         </button>`;
       }).join('')}</div>`;
-    } else if (q.type === 'TYPE') {
-      taskHtml = `<div style="margin-top:18px">
+    }
+    if (q.type === 'TYPE') {
+      return `<div style="margin-top:18px">
         <input id="lesson-type-in" class="tkd-input" type="text"
                style="font-size:22px;padding:16px"
                placeholder="Antwort eingeben"
+               enterkeyhint="done"
                autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
                value="${esc(lesson.typedInput)}"${lesson.checked ? ' disabled' : ''} />
       </div>`;
-    } else if (q.type === 'ORDER') {
+    }
+    if (q.type === 'ORDER') {
       const selectedHtml = lesson.selectedChipIds.map(id => {
         const chip = lesson.orderChips.find(c => c.id === id);
         if (!chip) return '';
@@ -88,22 +72,24 @@
         const used = lesson.selectedChipIds.includes(chip.id);
         return `<button type="button" class="tkd-chip${used ? ' ghost-used' : ''}" data-add-chip="${chip.id}" style="font-size:18px"${lesson.checked || used ? ' disabled' : ''}>${esc(chip.word)}</button>`;
       }).join('');
-      taskHtml = `<div class="order-zone">${selectedHtml}</div><div class="order-bank">${bankHtml}</div>`;
+      return `<div class="order-zone">${selectedHtml}</div><div class="order-bank">${bankHtml}</div>`;
     }
+    return '';
+  }
 
-    // Footer feedback
-    let footCls = '';
+  function buildLessonFooterInnerHtml(ctrl, lesson) {
+    const fb = lesson.feedback;
     let footInk = 'var(--ink)';
     let badgeHtml = '';
     let fbBody = '';
     if (fb.tone === 'OK') {
-      footCls = ' ok'; footInk = 'var(--ok-ink)';
+      footInk = 'var(--ok-ink)';
       badgeHtml = `<div class="fb-badge" style="background:var(--green)">${V.iconHtml('check', '#FFFFFF', 22, 3.2)}</div>`;
     } else if (fb.tone === 'BAD') {
-      footCls = ' bad'; footInk = 'var(--bad-ink)';
+      footInk = 'var(--bad-ink)';
       badgeHtml = `<div class="fb-badge" style="background:var(--red)">${V.iconHtml('close', '#FFFFFF', 20, 3.2)}</div>`;
     } else if (fb.tone === 'NEAR') {
-      footCls = ' near'; footInk = 'var(--warn-ink)';
+      footInk = 'var(--warn-ink)';
       badgeHtml = `<div class="fb-badge" style="background:var(--orange)">${V.iconHtml('alert', '#FFFFFF', 22)}</div>`;
     }
 
@@ -139,84 +125,174 @@
     const btnStyle = fb.tone === 'BAD' ? 'red' : fb.tone === 'NEAR' ? 'orange' : 'primary';
     const canSubmit = ctrl.canSubmitLessonAction();
 
-    host.innerHTML = `<div class="lesson-shell" id="lesson-shell">
-      <div class="lesson-top">
-        <button type="button" class="icon-circle-btn" id="lesson-quit-btn" aria-label="Lektion beenden">
-          ${V.iconHtml('close', 'var(--mute)', 22, 2.8)}
-        </button>
-        <div style="flex:1">${Core.glossyMeterHtml(progress, false, 18)}</div>
-      </div>
-      <div class="lesson-scroll" id="lesson-scroll">
-        <div class="lesson-body">
-          <div class="h-row" style="gap:6px">
-            <span class="pill-tag blue">${esc(q.term.cat)}</span>
-            ${q.retry ? `<span class="pill-tag warn">Wiederholung</span>` : ''}
-          </div>
-          <h2 class="lesson-question-title">${esc(global.TkdData.frage(q))}</h2>
-          ${Core.mascotSpeechHtml(prompt, 70, true, isTkdPrompt)}
-          <div class="${bodyAnimCls.trim()}">${taskHtml}</div>
-        </div>
-      </div>
-      <div class="lesson-footer${footCls}">
-        <div class="lesson-footer-inner">
-          ${fbBody}
-          ${Core.btnHtml({
-            text: lesson.checked ? 'Weiter' : 'Prüfen',
-            style: btnStyle,
-            disabled: !canSubmit,
-            attrs: 'id="lesson-submit-btn"',
-          })}
-        </div>
-      </div>
+    return `<div class="lesson-footer-inner">
+      ${fbBody}
+      ${Core.btnHtml({
+        text: lesson.checked ? 'Weiter' : 'Prüfen',
+        style: btnStyle,
+        disabled: !canSubmit,
+        attrs: 'id="lesson-submit-btn"',
+      })}
     </div>`;
+  }
 
-    host.querySelector('#lesson-quit-btn').addEventListener('click', () => ctrl.requestQuitLesson());
-    host.querySelector('#lesson-submit-btn').addEventListener('click', () => ctrl.submitOrContinueLesson());
-
-    host.querySelectorAll('[data-choice-idx]').forEach(btn => {
+  function wireLessonTaskEvents(ctrl, taskWrap, lesson) {
+    taskWrap.querySelectorAll('[data-choice-idx]').forEach(btn => {
       btn.addEventListener('click', () => ctrl.selectChoice(parseInt(btn.getAttribute('data-choice-idx'), 10)));
     });
-    host.querySelectorAll('[data-add-chip]').forEach(btn => {
+    taskWrap.querySelectorAll('[data-add-chip]').forEach(btn => {
       btn.addEventListener('click', () => ctrl.addOrderChip(parseInt(btn.getAttribute('data-add-chip'), 10)));
     });
-    host.querySelectorAll('[data-remove-chip]').forEach(btn => {
+    taskWrap.querySelectorAll('[data-remove-chip]').forEach(btn => {
       btn.addEventListener('click', () => ctrl.removeOrderChip(parseInt(btn.getAttribute('data-remove-chip'), 10)));
     });
 
-    const typeIn = host.querySelector('#lesson-type-in');
+    const typeIn = taskWrap.querySelector('#lesson-type-in');
     if (typeIn) {
       typeIn.addEventListener('input', () => {
         ctrl.updateTypedInput(typeIn.value);
-        const submitBtn = host.querySelector('#lesson-submit-btn');
+        const submitBtn = document.getElementById('lesson-submit-btn');
         if (submitBtn) submitBtn.disabled = !ctrl.canSubmitLessonAction();
       });
       typeIn.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' || e.keyCode === 13) {
           e.preventDefault();
-          if (ctrl.canSubmitLessonAction()) {
-            typeIn.blur();
-            ctrl.submitOrContinueLesson();
-          } else {
-            typeIn.blur();
+          e.stopPropagation();
+          typeIn.blur();
+          if (!lesson.checked && ctrl.canSubmitLessonAction()) {
+            ctrl.checkCurrentQuestion();
           }
         }
       });
-      if (!lesson.checked) {
-        if (fb.tone === 'NEAR' && fb.nearDiff) {
-          setTimeout(() => {
-            if (!typeIn.isConnected) return;
-            typeIn.focus();
-            try {
-              const s = Math.max(0, Math.min(typeIn.value.length, fb.nearDiff.selStart));
-              const e = Math.max(s, Math.min(typeIn.value.length, fb.nearDiff.selEnd));
-              typeIn.setSelectionRange(s, e);
-            } catch (_) {}
-          }, 40);
-        } else if (lesson.needsFocus) {
-          lesson.needsFocus = false;
-          setTimeout(() => { if (typeIn.isConnected) typeIn.focus(); }, 80);
+    }
+  }
+
+  function renderLesson(ctrl, host) {
+    const lesson = ctrl.activeLesson;
+    if (!lesson) return;
+    const q = lesson.queue[lesson.index];
+    const prompt = global.TkdEngine.promptText(q);
+    const isTkdPrompt = global.TkdEngine.isPromptTkd(q);
+    const ans = global.TkdEngine.primaryAnswer(q);
+    const progressPct = Math.max(0, Math.min(100, Math.round((Math.min(1, lesson.doneCount / Math.max(1, lesson.initialCount))) * 1000) / 10));
+    const fb = lesson.feedback;
+    const qKey = lesson.startMillis + ':' + lesson.index;
+
+    let shell = host.querySelector('#lesson-shell');
+    const isSameLesson = shell && shell.dataset.lessonId === String(lesson.startMillis);
+    const isSameQuestion = isSameLesson && shell.dataset.qKey === qKey;
+
+    if (!isSameLesson) {
+      host.innerHTML = `<div class="lesson-shell" id="lesson-shell" data-lesson-id="${lesson.startMillis}" data-q-key="">
+        <div class="lesson-top">
+          <button type="button" class="icon-circle-btn" id="lesson-quit-btn" aria-label="Lektion beenden">
+            ${V.iconHtml('close', 'var(--mute)', 22, 2.8)}
+          </button>
+          <div style="flex:1">
+            <div class="glossy-meter" style="height:18px">
+              <div class="glossy-meter-fill" id="lesson-meter-fill" style="width:${progressPct}%"></div>
+            </div>
+          </div>
+        </div>
+        <div class="lesson-scroll" id="lesson-scroll"></div>
+        <div class="lesson-footer" id="lesson-footer"></div>
+      </div>`;
+      shell = host.querySelector('#lesson-shell');
+      shell.querySelector('#lesson-quit-btn').addEventListener('click', () => ctrl.requestQuitLesson());
+    } else {
+      const fill = shell.querySelector('#lesson-meter-fill');
+      if (fill) fill.style.width = progressPct + '%';
+    }
+
+    const scrollEl = shell.querySelector('#lesson-scroll');
+    const footerEl = shell.querySelector('#lesson-footer');
+
+    if (!isSameQuestion) {
+      // Fresh question: play smooth slide-in animation ONCE!
+      shell.dataset.qKey = qKey;
+      scrollEl.scrollTop = 0;
+      scrollEl.innerHTML = `<div class="lesson-body q-enter" id="lesson-body">
+        <div class="h-row" style="gap:6px">
+          <span class="pill-tag blue">${esc(q.term.cat)}</span>
+          ${q.retry ? `<span class="pill-tag warn">Wiederholung</span>` : ''}
+        </div>
+        <h2 class="lesson-question-title">${esc(global.TkdData.frage(q))}</h2>
+        ${Core.mascotSpeechHtml(prompt, 70, true, isTkdPrompt)}
+        <div id="lesson-task-wrap">${buildLessonTaskHtml(lesson, q, ans)}</div>
+      </div>`;
+      const taskWrap = scrollEl.querySelector('#lesson-task-wrap');
+      wireLessonTaskEvents(ctrl, taskWrap, lesson);
+
+      if (q.type === 'TYPE' && lesson.needsFocus) {
+        lesson.needsFocus = false;
+        const typeIn = taskWrap.querySelector('#lesson-type-in');
+        if (typeIn) setTimeout(() => { if (typeIn.isConnected && !lesson.checked) typeIn.focus(); }, 80);
+      }
+    } else {
+      // Same question: update ONLY the interactive elements in place (ZERO slide-in / reload flicker!)
+      const taskWrap = scrollEl.querySelector('#lesson-task-wrap');
+      if (taskWrap) {
+        if (q.type === 'CHOICE') {
+          taskWrap.querySelectorAll('[data-choice-idx]').forEach(btn => {
+            const idx = parseInt(btn.getAttribute('data-choice-idx'), 10);
+            const opt = lesson.choiceOptions[idx];
+            btn.classList.remove('selected', 'right', 'wrong');
+            if (lesson.checked && opt === ans) btn.classList.add('right');
+            else if (lesson.checked && idx === lesson.selectedChoiceIndex) btn.classList.add('wrong');
+            else if (idx === lesson.selectedChoiceIndex) btn.classList.add('selected');
+            btn.disabled = !!lesson.checked;
+          });
+        } else if (q.type === 'ORDER') {
+          taskWrap.innerHTML = buildLessonTaskHtml(lesson, q, ans);
+          wireLessonTaskEvents(ctrl, taskWrap, lesson);
+        } else if (q.type === 'TYPE') {
+          const typeIn = taskWrap.querySelector('#lesson-type-in');
+          if (typeIn) {
+            typeIn.disabled = !!lesson.checked;
+            if (lesson.checked) {
+              typeIn.blur();
+            } else if (fb.tone === 'NEAR' && fb.nearDiff && lesson.lastNearFocusId !== fb.triggerId) {
+              lesson.lastNearFocusId = fb.triggerId;
+              // Keep keyboard closed after Enter so user can read the yellow spelling diff clearly;
+              // highlight error span if field is still focused (e.g. desktop button click).
+              if (document.activeElement === typeIn) {
+                try {
+                  const s = Math.max(0, Math.min(typeIn.value.length, fb.nearDiff.selStart));
+                  const e = Math.max(s, Math.min(typeIn.value.length, fb.nearDiff.selEnd));
+                  typeIn.setSelectionRange(s, e);
+                } catch (_) {}
+              }
+            }
+          }
+        }
+
+        // Play lift/shake feedback ONLY when newly checked
+        if (lesson.checked && lesson.lastAnimId !== fb.triggerId) {
+          lesson.lastAnimId = fb.triggerId;
+          taskWrap.classList.remove('lesson-lift', 'lesson-shake');
+          void taskWrap.offsetWidth;
+          if (lesson.lastWasCorrect === true) taskWrap.classList.add('lesson-lift');
+          else if (lesson.lastWasCorrect === false) taskWrap.classList.add('lesson-shake');
         }
       }
+    }
+
+    // Update footer cleanly (only play slide-up animation when new feedback appears!)
+    const prevFbId = footerEl.dataset.fbId || '';
+    const curFbId = fb.tone === 'NONE' ? 'NONE' : fb.tone + ':' + fb.triggerId;
+    const fbChanged = curFbId !== prevFbId;
+    footerEl.dataset.fbId = curFbId;
+
+    footerEl.className = 'lesson-footer'
+      + (fb.tone === 'OK' ? ' ok' : fb.tone === 'BAD' ? ' bad' : fb.tone === 'NEAR' ? ' near' : '')
+      + (fbChanged && fb.tone !== 'NONE' ? ' fb-enter' : '');
+
+    if (fbChanged || !footerEl.querySelector('#lesson-submit-btn') || !isSameQuestion) {
+      footerEl.innerHTML = buildLessonFooterInnerHtml(ctrl, lesson);
+      footerEl.querySelector('#lesson-submit-btn').addEventListener('click', () => ctrl.submitOrContinueLesson());
+    } else {
+      const submitBtn = footerEl.querySelector('#lesson-submit-btn');
+      if (submitBtn) submitBtn.disabled = !ctrl.canSubmitLessonAction();
     }
   }
 

@@ -142,7 +142,10 @@ img {
   flex-direction: column;
   position: relative;
   overflow: hidden;
-  animation: screenFadeIn 220ms var(--ease-clean);
+}
+
+.screen-host.screen-enter {
+  animation: screenFadeIn 200ms var(--ease-clean);
 }
 
 @keyframes screenFadeIn {
@@ -1332,6 +1335,9 @@ img {
   padding: 6px 16px 24px;
   display: flex;
   flex-direction: column;
+}
+
+.lesson-body.q-enter {
   animation: questionSlideIn 240ms var(--ease-clean);
 }
 
@@ -1503,18 +1509,19 @@ img {
 .lesson-footer.ok {
   background: var(--ok-bg);
   border-top-color: transparent;
-  animation: footSlideUp 220ms var(--ease-clean);
 }
 
 .lesson-footer.bad {
   background: var(--bad-bg);
   border-top-color: transparent;
-  animation: footSlideUp 220ms var(--ease-clean);
 }
 
 .lesson-footer.near {
   background: var(--warn-bg);
   border-top-color: transparent;
+}
+
+.lesson-footer.fb-enter {
   animation: footSlideUp 220ms var(--ease-clean);
 }
 

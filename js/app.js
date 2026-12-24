@@ -38,6 +38,9 @@
     formsSearchState: { query: '' },
     factsState: { query: '', selectedCat: 'Alle' },
     _resetHomeScroll: false,
+    _homeScrollTop: 0,
+    _renderedScreen: null,
+    _renderedShowNav: null,
     _toastTimer: null,
     _modalOpen: false,
     _viewerStepFn: null,
@@ -364,6 +367,7 @@
     dismissPathNodeBubble() {
       if (this.selectedPathNodeId !== null) {
         this.selectedPathNodeId = null;
+        this._homeBubbleOnlyUpdate = true;
         this.render();
       }
     },
@@ -374,21 +378,28 @@
       const node = global.TkdData.flatNodes(plan).find(n => n.id === nodeId);
       if (!node) return;
       if (node.isLocked) {
-        this.selectedPathNodeId = null;
+        if (this.selectedPathNodeId !== null) {
+          this.selectedPathNodeId = null;
+          this._homeBubbleOnlyUpdate = true;
+          this.render();
+        }
         const mt = global.TkdData.minTier(node.cat);
         this.showToast(mt > rank ? `Ab dem ${global.TkdData.beltOfTier(mt)} freigeschaltet.` : 'Für deinen Gürtel gibt es hier keine Begriffe.');
-        this.render();
         return;
       }
       if (!global.TkdData.isNodeUnlocked(plan, nodeId, this.appState.game)) {
-        this.selectedPathNodeId = null;
+        if (this.selectedPathNodeId !== null) {
+          this.selectedPathNodeId = null;
+          this._homeBubbleOnlyUpdate = true;
+          this.render();
+        }
         const prev = global.TkdData.previousNodeInUnit(plan, nodeId);
         this.showToast(prev ? `Schließe zuerst „${prev.label}“ ab.` : 'Diese Lektion ist noch gesperrt.');
-        this.render();
         return;
       }
       global.TkdSound.playTap();
       this.selectedPathNodeId = this.selectedPathNodeId === nodeId ? null : nodeId;
+      this._homeBubbleOnlyUpdate = true;
       this.render();
     },
 
@@ -769,6 +780,8 @@
       const root = document.getElementById('app');
       if (!root) return;
       const showNav = NAV_SCREENS.has(this.currentScreen);
+      const screenChanged = this._renderedScreen !== this.currentScreen;
+      const navChanged = this._renderedShowNav !== showNav;
 
       const navButtonsHtml = (iconSz) => NAV_ITEMS.map(it => {
         const active = this.currentScreen === it.id;
@@ -778,17 +791,35 @@
         </button>`;
       }).join('');
 
-      root.innerHTML = `<div class="shell-layout">
-        ${showNav ? `<nav class="side-nav" aria-label="Hauptnavigation">${navButtonsHtml(26)}</nav>` : ''}
-        <main class="screen-host" id="screen-host"></main>
-        ${showNav ? `<nav class="bottom-nav" aria-label="Hauptnavigation"><div class="bottom-nav-inner">${navButtonsHtml(24)}</div></nav>` : ''}
-      </div>`;
+      let host = root.querySelector('#screen-host');
+      if (!host || navChanged) {
+        root.innerHTML = `<div class="shell-layout">
+          ${showNav ? `<nav class="side-nav" aria-label="Hauptnavigation">${navButtonsHtml(26)}</nav>` : ''}
+          <main class="screen-host" id="screen-host"></main>
+          ${showNav ? `<nav class="bottom-nav" aria-label="Hauptnavigation"><div class="bottom-nav-inner">${navButtonsHtml(24)}</div></nav>` : ''}
+        </div>`;
+        root.querySelectorAll('[data-nav]').forEach(btn => {
+          btn.addEventListener('click', () => this.navigateTo(btn.getAttribute('data-nav')));
+        });
+        host = root.querySelector('#screen-host');
+      } else if (showNav && screenChanged) {
+        const sideNav = root.querySelector('.side-nav');
+        if (sideNav) sideNav.innerHTML = navButtonsHtml(26);
+        const bottomInner = root.querySelector('.bottom-nav-inner');
+        if (bottomInner) bottomInner.innerHTML = navButtonsHtml(24);
+        root.querySelectorAll('[data-nav]').forEach(btn => {
+          btn.addEventListener('click', () => this.navigateTo(btn.getAttribute('data-nav')));
+        });
+      }
 
-      root.querySelectorAll('[data-nav]').forEach(btn => {
-        btn.addEventListener('click', () => this.navigateTo(btn.getAttribute('data-nav')));
-      });
+      if (screenChanged) {
+        host.classList.remove('screen-enter');
+        void host.offsetWidth;
+        host.classList.add('screen-enter');
+      }
+      this._renderedScreen = this.currentScreen;
+      this._renderedShowNav = showNav;
 
-      const host = root.querySelector('#screen-host');
       switch (this.currentScreen) {
         case 'ONBOARDING': global.TkdScreensCore.renderOnboarding(this, host); break;
         case 'HOME': global.TkdScreensCore.renderHome(this, host); break;
@@ -837,9 +868,15 @@
               return;
             }
           }
-          if (e.key === 'Enter' && (l.checked || q.type !== 'TYPE') && this.canSubmitLessonAction()) {
+          if (e.key === 'Enter' || e.keyCode === 13) {
             e.preventDefault();
-            this.submitOrContinueLesson();
+            if (!l.checked) {
+              const ae = document.activeElement;
+              if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) ae.blur();
+              if (this.canSubmitLessonAction()) {
+                this.checkCurrentQuestion();
+              }
+            }
           }
         }
       });

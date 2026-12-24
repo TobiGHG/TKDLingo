@@ -346,13 +346,14 @@
             </div>`;
           }
 
-          planHtml += `<div class="path-node-wrap">
+          planHtml += `<div class="path-node-wrap" data-wrap-id="${esc(node.id)}" data-x-off="${xOff}" data-node-color="${esc(node.color)}" data-node-label="${esc(node.label)}" data-node-done="${isDone ? '1' : '0'}">
             <div class="path-node-col" style="transform:translateX(${xOff}px)">
               ${startTag}
               <div class="path-node-btn-box">
                 ${ripple}
                 <button type="button" class="path-node-btn${node.isTest ? ' test-node' : ''}${isSelected ? ' selected' : ''}"
                         data-node-id="${esc(node.id)}"
+                        data-lip-color="${esc(lip)}"
                         aria-label="${esc(node.label)}"
                         style="background:${face};box-shadow:0 ${isSelected ? 4 : 7}px 0 ${lip}">
                   ${glyph}
@@ -367,7 +368,70 @@
       }
     }
 
-    const prevScroll = host.querySelector('.scroll-screen') ? host.querySelector('.scroll-screen').scrollTop : 0;
+    const existingScroll = host.querySelector('#home-scroll');
+    const prevScroll = existingScroll ? existingScroll.scrollTop : (ctrl._homeScrollTop || 0);
+    const shouldResetScroll = ctrl.consumeResetHomeScroll();
+
+    // Fast in-place bubble toggle when staying on Home so scroll position & DOM NEVER jump or reload!
+    if (existingScroll && !shouldResetScroll && ctrl._homeBubbleOnlyUpdate) {
+      ctrl._homeBubbleOnlyUpdate = false;
+      existingScroll.querySelectorAll('.node-bubble-wrap').forEach(el => el.remove());
+      existingScroll.querySelectorAll('.path-node-wrap').forEach(wrap => {
+        const wid = wrap.getAttribute('data-wrap-id');
+        const isSel = !!(selectedId && wid === selectedId);
+        const btn = wrap.querySelector('.path-node-btn');
+        if (btn) {
+          const lip = btn.getAttribute('data-lip-color') || 'rgba(0,0,0,0.22)';
+          btn.classList.toggle('selected', isSel);
+          btn.style.boxShadow = `0 ${isSel ? 4 : 7}px 0 ${lip}`;
+        }
+        const tag = wrap.querySelector('.start-tag-wrap');
+        if (tag) tag.style.display = isSel ? 'none' : '';
+        const rip = wrap.querySelector('.path-node-ripple');
+        if (rip) rip.style.display = isSel ? 'none' : '';
+      });
+      if (selectedId) {
+        const wrap = Array.from(existingScroll.querySelectorAll('.path-node-wrap'))
+          .find(w => w.getAttribute('data-wrap-id') === selectedId);
+        if (wrap) {
+          const xOff = parseInt(wrap.getAttribute('data-x-off') || '0', 10);
+          const col = wrap.getAttribute('data-node-color') || '#58CC02';
+          const lbl = wrap.getAttribute('data-node-label') || '';
+          const isDone = wrap.getAttribute('data-node-done') === '1';
+          const darker = V.darkenHex(col, 0.24);
+          const bDiv = document.createElement('div');
+          bDiv.className = 'node-bubble-wrap';
+          bDiv.setAttribute('data-bubble-stop', '1');
+          bDiv.innerHTML = `<div class="node-bubble-caret" style="border-bottom-color:${col};transform:translateX(${xOff}px)"></div>
+            <div class="node-bubble" style="background:${col};box-shadow:0 4px 0 ${darker}">
+              <div class="node-bubble-title">${esc(lbl)}</div>
+              <button type="button" class="node-bubble-start" data-start-node="${esc(selectedId)}" style="color:${col}">
+                ${isDone ? 'NOCHMAL ÜBEN' : 'STARTEN'}
+              </button>
+            </div>`;
+          bDiv.addEventListener('click', (e) => e.stopPropagation());
+          bDiv.querySelector('[data-start-node]').addEventListener('click', (e) => {
+            e.stopPropagation();
+            ctrl.startPathNode(selectedId);
+          });
+          wrap.appendChild(bDiv);
+
+          // Gently nudge into view ONLY if bubble overflows visible viewport bottom/top
+          const scRect = existingScroll.getBoundingClientRect();
+          const bRect = bDiv.getBoundingClientRect();
+          const navEl = document.querySelector('.bottom-nav');
+          const navH = (navEl && navEl.offsetParent !== null) ? navEl.getBoundingClientRect().height : 0;
+          const safeBottom = scRect.bottom - navH - 14;
+          if (bRect.bottom > safeBottom) {
+            existingScroll.scrollBy({ top: bRect.bottom - safeBottom + 16, behavior: 'smooth' });
+          } else if (bRect.top < scRect.top + 16) {
+            existingScroll.scrollBy({ top: bRect.top - scRect.top - 24, behavior: 'smooth' });
+          }
+        }
+      }
+      return;
+    }
+    ctrl._homeBubbleOnlyUpdate = false;
 
     host.innerHTML = `
       <div class="home-topbar">
@@ -387,8 +451,20 @@
     `;
 
     const sc = host.querySelector('#home-scroll');
-    if (sc && !ctrl.consumeResetHomeScroll()) {
-      sc.scrollTop = prevScroll;
+    if (sc) {
+      if (shouldResetScroll) {
+        sc.scrollTop = 0;
+        ctrl._homeScrollTop = 0;
+      } else {
+        sc.scrollTop = prevScroll;
+        ctrl._homeScrollTop = prevScroll;
+      }
+      sc.addEventListener('scroll', () => {
+        ctrl._homeScrollTop = sc.scrollTop;
+      }, { passive: true });
+      sc.addEventListener('click', () => {
+        if (ctrl.selectedPathNodeId) ctrl.dismissPathNodeBubble();
+      });
     }
 
     host.querySelectorAll('[data-node-id]').forEach(btn => {
@@ -406,9 +482,6 @@
     host.querySelectorAll('[data-bubble-stop]').forEach(b => {
       b.addEventListener('click', (e) => e.stopPropagation());
     });
-    if (selectedId) {
-      host.addEventListener('click', () => ctrl.dismissPathNodeBubble(), { once: true });
-    }
   }
 
   /* ============ 4. TRAIN SCREEN (ÜBUNGSBEREICH: QUIZ | FORMEN) ============ */

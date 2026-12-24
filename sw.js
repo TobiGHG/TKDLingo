@@ -1,5 +1,5 @@
-/* TKDLingo Offline Service Worker (used when served via HTTP/HTTPS / iOS Home Screen) */
-const CACHE_NAME = 'tkdlingo-web-v1';
+/* TKDLingo Offline Service Worker (Network-First for App Shell, Cache-First for PNG Assets) */
+const CACHE_NAME = 'tkdlingo-web-v2';
 const CORE_SHELL = [
   './',
   './index.html',
@@ -42,16 +42,35 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  const isStaticImage = url.pathname.includes('/assets/') && url.pathname.endsWith('.png');
+
+  if (isStaticImage) {
+    // Cache-First for immutable PNG assets
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((resp) => {
+          if (resp && resp.status === 200 && (resp.type === 'basic' || resp.type === 'default')) {
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          }
+          return resp;
+        }).catch(() => cached || new Response('', { status: 503 }));
+      })
+    );
+    return;
+  }
+
+  // Network-First for HTML/CSS/JS so updates appear immediately on iOS PWA & Safari, with offline fallback
   event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req).then((resp) => {
-        if (resp && resp.status === 200 && (resp.type === 'basic' || resp.type === 'default')) {
-          const clone = resp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-        }
-        return resp;
-      }).catch(() => cached || new Response('', { status: 503 }));
-    })
+    fetch(req).then((resp) => {
+      if (resp && resp.status === 200 && (resp.type === 'basic' || resp.type === 'default')) {
+        const clone = resp.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+      }
+      return resp;
+    }).catch(() => caches.match(req).then((cached) => cached || new Response('', { status: 503 })))
   );
 });
